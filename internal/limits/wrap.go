@@ -31,6 +31,7 @@ func RunWrapped(command string, stdin []byte, timeout time.Duration) (string, er
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := shellCommand(ctx, command)
+	killGroup(cmd)
 	cmd.Stdin = bytes.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout = &out

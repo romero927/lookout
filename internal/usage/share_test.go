@@ -142,3 +142,19 @@ func TestPriceForCurrentModels(t *testing.T) {
 		}
 	}
 }
+
+// Late on a day that is 25 hours long (clocks fall back), usage still
+// lands in that day's bucket.
+func TestSnapshotFallBackDay(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("no tz data")
+	}
+	now := time.Date(2026, 11, 1, 23, 45, 0, 0, ny) // 24h45m after midnight
+	a := New()
+	a.entries = append(a.entries, Entry{Time: time.Date(2026, 11, 1, 23, 30, 0, 0, ny), SessionID: "s", Model: "claude-opus-5-5", Usage: transcript.Usage{Output: 7}})
+	s := a.Snapshot(now, Options{})
+	if last := s.Days[len(s.Days)-1]; last.Usage.Output != 7 || s.Today.Usage.Output != 7 {
+		t.Errorf("fall-back day: chart %d, today %d; want 7 in both", last.Usage.Output, s.Today.Usage.Output)
+	}
+}

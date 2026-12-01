@@ -198,8 +198,8 @@ func (w *Watcher) scanNew() int {
 		if w.isStale(p) {
 			return nil
 		}
-		// Unchanged size: nothing new, don't even open it.
-		if info, err := d.Info(); err == nil && info.Size() == w.tailer.Offset(p) {
+		// Same file, size and time: nothing new, don't even open it.
+		if info, err := d.Info(); err == nil && w.tailer.Unchanged(p, info) {
 			return nil
 		}
 		w.mu.Lock()

@@ -419,7 +419,8 @@ func (a *Aggregator) Snapshot(now time.Time, o Options) Snapshot {
 			snap.Today.add(e, cost)
 		}
 		if !lt.Before(firstDay) {
-			d := int(lt.Sub(firstDay).Hours() / 24)
+			// A first guess, at most the last day: a day can be 25 hours.
+			d := min(int(lt.Sub(firstDay).Hours()/24), len(days)-1)
 			// DST-safe: find the right bucket by date.
 			for d >= 0 && d < len(days) && lt.Before(days[d].Day) {
 				d--

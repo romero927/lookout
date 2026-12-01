@@ -466,7 +466,72 @@ func TestTailerNoticesReplacedFile(t *testing.T) {
 	if err := os.Rename(tmp, p); err != nil {
 		t.Fatal(err)
 	}
-	if n := read(); resets != 1 || n != 3 {
-		t.Fatalf("replaced file: %d resets, %d records; want 1 reset and all 3 records", resets, n)
+	// The reset counts as a delivered record, so the watcher notices it.
+	if n := read(); resets != 1 || n != 4 {
+		t.Fatalf("replaced file: %d resets, %d records; want 1 reset and all 3 records (4)", resets, n)
+	}
+}
+
+// An emptied transcript resets once, not on every read after.
+func TestTailerEmptiedFileResetsOnce(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "s.jsonl")
+	line := `{"type":"user","sessionId":"s","timestamp":"2026-01-10T10:00:00Z","message":{"role":"user","content":"hi"}}` + "\n"
+	if err := os.WriteFile(p, []byte(line+line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl := NewTailer()
+	resets := 0
+	read := func() int {
+		n, _ := tl.Read(p, Source{SessionID: "s"}, func(r Record, _ Source) {
+			if r.Kind == KindReset {
+				resets++
+			}
+		})
+		return n
+	}
+	read()
+	if err := os.Truncate(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	if n := read(); resets != 1 || n != 1 {
+		t.Fatalf("emptied: %d resets, n=%d; want 1 reset reported as a change", resets, n)
+	}
+	read()
+	read()
+	if resets != 1 {
+		t.Fatalf("an empty file reset %d times; want once", resets)
+	}
+	// Written again from the start: read from the start, no reset.
+	if err := os.WriteFile(p, []byte(line+line+line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := read(); n != 3 || resets != 1 {
+		t.Fatalf("refilled: %d records, %d resets; want 3 records, still 1 reset", n, resets)
+	}
+}
+
+// A same-size replacement isn't unchanged, so the poller still reads it.
+func TestTailerUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "s.jsonl")
+	line := `{"type":"user","sessionId":"s","timestamp":"2026-01-10T10:00:00Z","message":{"role":"user","content":"hi"}}` + "\n"
+	_ = os.WriteFile(p, []byte(line), 0o644)
+	tl := NewTailer()
+	fi, _ := os.Stat(p)
+	if tl.Unchanged(p, fi) {
+		t.Fatal("never read: not unchanged")
+	}
+	_, _ = tl.Read(p, Source{SessionID: "s"}, func(Record, Source) {})
+	fi, _ = os.Stat(p)
+	if !tl.Unchanged(p, fi) {
+		t.Fatal("read to the end: unchanged")
+	}
+	tmp := filepath.Join(dir, "new.jsonl")
+	_ = os.WriteFile(tmp, []byte(line), 0o644)
+	_ = os.Rename(tmp, p)
+	fi, _ = os.Stat(p)
+	if tl.Unchanged(p, fi) {
+		t.Fatal("same-size replacement reported unchanged")
 	}
 }

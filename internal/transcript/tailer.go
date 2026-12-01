@@ -97,24 +97,30 @@ func (t *Tailer) Read(path string, src Source, fn func(Record, Source)) (int, er
 	prev := t.files[path]
 	t.files[path] = st
 	t.mu.Unlock()
+	n := 0
 	if off > 0 && (st.Size() < off || (prev != nil && !os.SameFile(prev, st))) {
 		// Truncated or replaced: start over. Usage dedupe makes re-reads
 		// safe; the other consumers start the session over on KindReset.
+		// The new offset is saved at once, so an empty file doesn't reset
+		// again on every read.
 		off = 0
+		t.mu.Lock()
+		t.offsets[path] = 0
+		t.mu.Unlock()
 		fn(Record{Kind: KindReset, SessionID: src.SessionID}, src)
+		n++ // a reset is a change, even with nothing after it
 		if !src.IsSubagent {
 			t.rewindSubagents(path)
 		}
 	}
 	if st.Size() == off {
-		return 0, nil
+		return n, nil
 	}
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
 		return 0, err
 	}
 
 	r := bufio.NewReaderSize(f, 256<<10)
-	n := 0
 	var statuses []Status
 	var (
 		buf      []byte
@@ -184,6 +190,17 @@ func (t *Tailer) Offset(path string) int64 {
 		return -1
 	}
 	return off
+}
+
+// Unchanged reports whether fi is the same file, at the same size and
+// modification time, as when path was last read to its end, so there is
+// nothing new to read. A same-size replacement isn't unchanged.
+func (t *Tailer) Unchanged(path string, fi os.FileInfo) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	off, ok := t.offsets[path]
+	prev := t.files[path]
+	return ok && prev != nil && fi.Size() == off && fi.ModTime().Equal(prev.ModTime()) && os.SameFile(prev, fi)
 }
 
 // Forget drops the stored offset for path.
