@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1186,5 +1187,36 @@ func TestStartingTab(t *testing.T) {
 	m = New(Options{Core: empty, Store: db2, Version: "test"})
 	if mm := drive(m, size, LoadedMsg{}).(Model); mm.hasSess || mm.tab != tabUsage {
 		t.Errorf("without a session, want Usage, got tab %d (hasSess %v)", mm.tab, mm.hasSess)
+	}
+}
+
+// Opening a turn that is still running starts at its latest step; a
+// finished one starts at the top, with the prompt.
+func TestActivityOpensRunningTurnAtBottom(t *testing.T) {
+	core, db := setup(t)
+	proj := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-work-demo")
+	now := time.Now().UTC()
+	var lines []string
+	turn := func(prompt string, start time.Time) {
+		ts := func(d time.Duration) string { return start.Add(d).Format(time.RFC3339Nano) }
+		lines = append(lines, `{"type":"user","sessionId":"sess-long","cwd":"/work/demo","timestamp":"`+ts(0)+`","message":{"content":"`+prompt+`"}}`)
+		for i := 0; i < 40; i++ {
+			id := fmt.Sprintf("%s-%d", prompt, i)
+			lines = append(lines, `{"type":"assistant","sessionId":"sess-long","cwd":"/work/demo","timestamp":"`+ts(time.Duration(i+1)*time.Second)+`","message":{"id":"`+id+`","model":"claude-sonnet-test","content":[{"type":"tool_use","id":"`+id+`","name":"Bash","input":{"command":"echo `+id+`"}}],"usage":{"input_tokens":1,"output_tokens":1}}}`)
+		}
+	}
+	turn("old", now.Add(-30*time.Minute))
+	turn("new", now.Add(-45*time.Second))
+	_ = os.WriteFile(filepath.Join(proj, "sess-long.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	core.Load()
+
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "2"})
+	m = drive(m, tea.WindowSizeMsg{Width: 120, Height: 30}, LoadedMsg{}, tickMsg(time.Now()), key("enter"))
+	if mm := m.(Model); mm.act.Turns[mm.aSel].Prompt != "new" || !mm.aView.AtBottom() || mm.aView.AtTop() {
+		t.Errorf("the running turn should open at the bottom (offset %d)", mm.aView.YOffset)
+	}
+	m = drive(m, key("esc"), key("down"), key("enter"))
+	if mm := m.(Model); mm.act.Turns[mm.aSel].Prompt != "old" || !mm.aView.AtTop() {
+		t.Errorf("a finished turn should open at the top (offset %d)", mm.aView.YOffset)
 	}
 }

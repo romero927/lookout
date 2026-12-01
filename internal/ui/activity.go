@@ -140,7 +140,7 @@ func (m Model) viewActivity(h int) string {
 		switch {
 		case t.Start.IsZero():
 			took = "started before this transcript"
-		case m.aSel == 0 && m.now.Sub(t.End) < 2*time.Minute:
+		case m.turnRunning(m.aSel):
 			took = "in progress, " + Dur(m.now.Sub(t.Start)) + " so far"
 		}
 		// The prompt itself opens the viewer, so the header says when and
@@ -242,13 +242,28 @@ func (m *Model) loadTurn() {
 	m.aView.SetContent(text)
 	m.aStepAt = at
 	switch {
+	case moved && m.turnRunning(m.aSel):
+		// Opening a turn that is still running: start at its latest
+		// step, and stay there as new ones arrive.
+		m.aView.GotoBottom()
 	case moved:
+		// A finished turn reads from the top, starting with the prompt.
 		m.aView.GotoTop()
 	case follow:
 		// Reading the end of a turn that is still running: stay there as
 		// new steps arrive.
 		m.aView.GotoBottom()
 	}
+}
+
+// turnRunning reports whether turn i is the newest and still in progress:
+// Claude did something in the last two minutes.
+func (m Model) turnRunning(i int) bool {
+	if i != 0 || i >= len(m.act.Turns) {
+		return false
+	}
+	t := m.act.Turns[i]
+	return !t.Start.IsZero() && m.now.Sub(t.End) < 2*time.Minute
 }
 
 // inReplyLines is how much of Claude's previous message is shown above a
