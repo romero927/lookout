@@ -950,10 +950,11 @@ func (m Model) tabLabels(short []bool, tight bool) []string {
 		default:
 			t = " " + sTabKey.Render(tabKey(i)) + " " + sTabName.Render(n) + " "
 		}
-		// A divider sets the panels about one session apart from Sessions
-		// before them and the setup panels (skills, config, cheatsheet) after.
+		// A divider sets the panels about one session apart from the ones
+		// across sessions (Sessions, Usage) before them and the setup panels
+		// (skills, config, cheatsheet) after.
 		switch {
-		case i == tabSkills || i == tabUsage:
+		case i == tabSkills || i == tabActivity:
 			t = gap[1:] + sFaint.Render("│") + gap[1:] + t
 		case i > 0:
 			t = gap[1:] + t

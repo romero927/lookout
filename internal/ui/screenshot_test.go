@@ -134,7 +134,7 @@ func TestScreenshot(t *testing.T) {
 	}
 	defer db.Close()
 
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "demo"})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "demo", Tab: "1"}) // the main screenshot is Usage
 	m = drive(m, tea.WindowSizeMsg{Width: 100, Height: 46}, LoadedMsg{}, tickMsg(now))
 	if err := os.WriteFile(out, []byte(m.View()), 0o644); err != nil {
 		t.Fatal(err)
