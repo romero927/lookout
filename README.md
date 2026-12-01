@@ -44,7 +44,7 @@ This prints a snippet. Paste it into `~/.claude/settings.json` (Lookout never ed
 
 ## Panels
 
-Press `0`–`9` (or `tab`) to switch panels.
+Press `0`–`9` (or `tab`) to switch panels. Lookout opens on Activity, or on Usage until there's a session to show.
 
 | # | Panel | What it shows |
 |---|-------|---------------|

@@ -146,18 +146,18 @@ func TestSessionsPanel(t *testing.T) {
 			t.Errorf("Sessions panel lacks %q:\n%s", want, v)
 		}
 	}
-	// enter shows the selected session in Usage.
+	// enter shows the selected session in Activity.
 	if m.(Model).svID != "sess-two" {
 		t.Fatalf("Sessions should open on the session on screen, not %q", m.(Model).svID)
 	}
 	m = drive(m, key("up"), key("enter"))
-	if mm := m.(Model); mm.tab != tabUsage || mm.sess.ID != mm.ovs[0].ID {
-		t.Fatalf("enter should open the session in Usage (tab %d, shown %q)", mm.tab, mm.sess.ID)
+	if mm := m.(Model); mm.tab != tabActivity || mm.sess.ID != mm.ovs[0].ID {
+		t.Fatalf("enter should open the session in Activity (tab %d, shown %q)", mm.tab, mm.sess.ID)
 	}
 	// Even coming from Changes; esc goes back to Changes without picking.
 	m = drive(m, key("3"), key("0"), key("down"), key("enter"))
-	if mm := m.(Model); mm.tab != tabUsage || mm.sess.ID != mm.ovs[1].ID {
-		t.Fatalf("enter should open Usage for the chosen session (tab %d, shown %q)", mm.tab, mm.sess.ID)
+	if mm := m.(Model); mm.tab != tabActivity || mm.sess.ID != mm.ovs[1].ID {
+		t.Fatalf("enter should open Activity for the chosen session (tab %d, shown %q)", mm.tab, mm.sess.ID)
 	}
 	m = drive(m, key("3"), key("0"), key("esc"))
 	if mm := m.(Model); mm.tab != tabChanges {

@@ -179,7 +179,7 @@ func TestLimitsPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, size := range []tea.WindowSizeMsg{{Width: 130, Height: 45}, {Width: 72, Height: 30}} {
-		var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+		var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1"})
 		m = drive(m, size, LoadedMsg{})
 		v := plain(m.View())
 		// 20 points in 20 minutes = 60%/h: the limit is hit well before reset.
@@ -202,7 +202,7 @@ func TestLimitsWaitingWhenStatusLineInstalled(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(`{"statusLine":{"type":"command","command":"/x/lookout statusline"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1"})
 	v := plain(drive(m, tea.WindowSizeMsg{Width: 100, Height: 40}, LoadedMsg{}).View())
 	if !strings.Contains(v, "Waiting for Claude Code") {
 		t.Errorf("missing waiting message:\n%s", v)
@@ -256,7 +256,7 @@ func TestHistoryAlertsAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Exe: exe})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1", Exe: exe})
 	m = drive(m, tea.WindowSizeMsg{Width: 110, Height: 90}, LoadedMsg{}, tickMsg(now))
 	v := plain(m.View())
 	for _, want := range []string{"LAST 7 DAYS", "+9% of weekly · 5h limit hit", "5-hour limit at 85%"} {
@@ -320,9 +320,9 @@ func TestActivityDetailAndSessionPicker(t *testing.T) {
 		t.Fatalf("s should open Sessions:\n%s", v)
 	}
 	// Picking any session, even the latest, gives it its own pinned tab
-	// and opens Usage; Auto stays a click away.
+	// and opens Activity; Auto stays a click away.
 	m = drive(m, key("enter"))
-	if core.Pinned != "sess-ui" || m.(Model).tab != tabUsage {
+	if core.Pinned != "sess-ui" || m.(Model).tab != tabActivity {
 		t.Errorf("enter should pin the session (pinned=%q, tab %d)", core.Pinned, m.(Model).tab)
 	}
 	// Claude Code lists its running sessions (none here), so sess-old is
@@ -365,8 +365,8 @@ func TestActivityDetailAndSessionPicker(t *testing.T) {
 		t.Fatal("clicking outside the list should do nothing")
 	}
 	m = drive(m, click(10, rowOf("older"))...)
-	if core.Pinned != "sess-old" || m.(Model).tab != tabUsage {
-		t.Errorf("click should pin the session and open Usage (pinned=%q)", core.Pinned)
+	if core.Pinned != "sess-old" || m.(Model).tab != tabActivity {
+		t.Errorf("click should pin the session and open Activity (pinned=%q)", core.Pinned)
 	}
 	m = drive(m, key("s"))
 	m = drive(m, click(10, rowOf("this still doesn't work"))...)
@@ -416,7 +416,7 @@ func TestLimitsForAPIKeyAccount(t *testing.T) {
 	if err := limits.Save(limits.FileFor(paths.LimitsDir(), "sess-ui"), st); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1"})
 	v := plain(drive(m, tea.WindowSizeMsg{Width: 120, Height: 40}, LoadedMsg{}).View())
 	if !strings.Contains(v, "API key or pay-as-you-go") || !strings.Contains(v, "$3.50 this session") || strings.Contains(v, "Waiting for Claude Code") {
 		t.Errorf("API-key account not recognised\n%s", v)
@@ -456,7 +456,7 @@ func TestCostsBeforeFirstReply(t *testing.T) {
 	if err := limits.Save(limits.FileFor(paths.LimitsDir(), "sess-ui"), limits.State{ContextAt: time.Now().Unix(), CostUSD: &zero}); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1"})
 	m = drive(m, tea.WindowSizeMsg{Width: 120, Height: 40}, LoadedMsg{}, tickMsg(time.Now()))
 	v := plain(m.View())
 	if !strings.Contains(v, "cost") || strings.Contains(v, "$3.50") {
@@ -493,7 +493,7 @@ func TestLimitsBeforeFirstReply(t *testing.T) {
 	if err := limits.Save(limits.FileFor(paths.LimitsDir(), "sess-ui"), limits.State{ContextAt: time.Now().Unix(), CostUSD: &zero}); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1"})
 	v := plain(drive(m, tea.WindowSizeMsg{Width: 120, Height: 40}, LoadedMsg{}, tickMsg(time.Now())).View())
 	if strings.Contains(v, "Waiting for Claude Code") || !strings.Contains(v, "20% used") || !strings.Contains(v, "30% used") {
 		t.Errorf("account limits not shown before the first reply\n%s", v)
@@ -518,7 +518,7 @@ func TestNoCostsForSubscribers(t *testing.T) {
 	if err := limits.Save(limits.FileFor(paths.LimitsDir(), "sess-ui"), st); err != nil {
 		t.Fatal(err)
 	}
-	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test", Tab: "1"})
 	v := plain(drive(m, tea.WindowSizeMsg{Width: 120, Height: 40}, LoadedMsg{}).View())
 	if strings.Contains(v, "$") {
 		t.Errorf("subscriber view shows dollars\n%s", v)
@@ -1162,5 +1162,29 @@ func TestActivityFollowsNewestUnlessPinned(t *testing.T) {
 	m = drive(m, key("enter"), key("esc"))
 	if m.(Model).aPin {
 		t.Error("closing the viewer on the newest should follow")
+	}
+}
+
+// Lookout opens on Activity, or on Usage when there's no session yet;
+// a tab asked for at startup wins either way.
+func TestStartingTab(t *testing.T) {
+	core, db := setup(t)
+	size := tea.WindowSizeMsg{Width: 120, Height: 40}
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	if tab := drive(m, size, LoadedMsg{}).(Model).tab; tab != tabActivity {
+		t.Errorf("with a session, want Activity, got tab %d", tab)
+	}
+	m = New(Options{Core: core, Store: db, Version: "test", Tab: "3"})
+	if tab := drive(m, size, LoadedMsg{}).(Model).tab; tab != tabChanges {
+		t.Errorf("Tab 3 should open Changes, got tab %d", tab)
+	}
+
+	_, db2 := setup(t)
+	_ = os.RemoveAll(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects"))
+	empty := app.New(config.Default(), "", nil)
+	empty.Load()
+	m = New(Options{Core: empty, Store: db2, Version: "test"})
+	if mm := drive(m, size, LoadedMsg{}).(Model); mm.hasSess || mm.tab != tabUsage {
+		t.Errorf("without a session, want Usage, got tab %d (hasSess %v)", mm.tab, mm.hasSess)
 	}
 }

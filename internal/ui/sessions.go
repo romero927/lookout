@@ -942,7 +942,7 @@ func (m Model) sessionsKey(key string) (tea.Model, tea.Cmd) {
 			o := m.ovs[m.svSel]
 			// Its own tab, pinned; Auto keeps following and is a click away.
 			m = m.pin(o)
-			m.tab = tabUsage
+			m.tab = tabActivity
 			m.refresh()
 		}
 	}

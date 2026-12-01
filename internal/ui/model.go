@@ -46,9 +46,11 @@ type UsageRow struct {
 	N int
 }
 
-// Panels, in order: watching the session first (usage, what Claude is
-// doing, what changed, what's in context), then the model, the tools
-// Claude used, skills and configuration, and the cheatsheet last.
+// Panels, in order: the ones across sessions first (the session list and
+// usage against your limits), then watching one session (what Claude is
+// doing, what changed, what's in context, the model, the tools Claude
+// used), then skills, configuration and the cheatsheet. Lookout opens on
+// Activity, or on Usage when there's no session to show.
 const (
 	// tabSessions lists every session. It comes first, ahead of the
 	// panels about one session, and is key 0.
@@ -87,7 +89,8 @@ type Options struct {
 	Exe       string
 	// Session is a session ID (or the start of one) to pin at startup.
 	Session string
-	// Tab is the key of the panel to open first ("0"-"9"); Usage when "".
+	// Tab is the key of the panel to open first ("0"-"9"). When "",
+	// Activity, or Usage if there's no session to show once loaded.
 	Tab string
 }
 
@@ -108,6 +111,7 @@ type Model struct {
 	// release is a click, never a text selection.
 	hdrPress bool
 	loaded   bool
+	tabSet   bool // Options.Tab chose the first panel
 	now      time.Time
 	// layout is every tmux pane's place a second ago, and claudePanes the
 	// ones running Claude Code then, to even out a closed one's stack.
@@ -259,9 +263,9 @@ type Model struct {
 
 // New creates the model.
 func New(o Options) Model {
-	m := Model{o: o, tab: tabUsage, hoverTab: -1, vc: &viewCache{}, now: time.Now(), shareFive: -1, shareWeek: -1, stab: &strategy.Stabilizer{}, gView: viewport.New(40, 10), cView: viewport.New(40, 10), aView: viewport.New(40, 10), sView: viewport.New(40, 10), tlView: viewport.New(40, 10)}
+	m := Model{o: o, tab: tabActivity, hoverTab: -1, vc: &viewCache{}, now: time.Now(), shareFive: -1, shareWeek: -1, stab: &strategy.Stabilizer{}, gView: viewport.New(40, 10), cView: viewport.New(40, 10), aView: viewport.New(40, 10), sView: viewport.New(40, 10), tlView: viewport.New(40, 10)}
 	if t := tabFor(o.Tab); t >= 0 {
-		m.tab = t
+		m.tab, m.tabSet = t, true
 	}
 	m.refreshLimits(true)
 	m.fired = limits.LoadFired(paths.AlertsFile())
@@ -310,6 +314,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loaded = true
 		m.pinAtStart()
 		m.refresh()
+		if !m.tabSet && m.tab == tabActivity && !m.hasSess {
+			// No session yet: Activity would be empty, Usage isn't.
+			m.tab = tabUsage
+			m.refresh()
+		}
 		m.refreshFiles()
 		m.refreshSkills()
 		return m, nil
@@ -1080,7 +1089,7 @@ func (m Model) viewHelp() string {
 		"",
 		sBold.Render("Panels"),
 		"  0 Sessions    every running session: working, needs you (▲), finished (✓) or idle, with\n" +
-			"                context, limit share and your last prompt; enter shows one in Usage,\n" +
+			"                context, limit share and your last prompt; enter shows one in Activity,\n" +
 			"                esc goes back, g goes to its tmux pane",
 		"  1 Usage       limits, token usage for the session, today and the last 5h, and limit use per day",
 		"  2 Activity    one entry per prompt: Claude's messages and tool calls in order, files edited;\n" +
