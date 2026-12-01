@@ -168,7 +168,7 @@ func moveDir(from, to string) error {
 var ScratchRe = regexp.MustCompile(`/tmp/claude-\d+/[^/\s'"]+/[0-9a-f-]{36}/scratchpad`)
 
 // IsScratchpad reports whether p is Claude Code's session scratchpad or
-// inside it. Files there are throwaway, so Changes leaves them out.
+// inside it. Files there are throwaway, so Changes lists them apart.
 func IsScratchpad(p string) bool {
 	loc := ScratchRe.FindStringIndex(filepath.ToSlash(p))
 	if loc == nil {

@@ -1220,3 +1220,102 @@ func TestActivityOpensRunningTurnAtBottom(t *testing.T) {
 		t.Errorf("a finished turn should open at the top (offset %d)", mm.aView.YOffset)
 	}
 }
+
+// Going back to a file before another file's diff arrives shows its diff
+// again, not "loading diff…" for good.
+func TestChangesDiffAfterQuickSwitch(t *testing.T) {
+	core, db := setup(t)
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	for _, f := range []string{a, b} {
+		_ = os.WriteFile(f, []byte("package main\n"), 0o644)
+	}
+	proj := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-tmp-y")
+	_ = os.MkdirAll(proj, 0o755)
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	write := func(id, f string) string {
+		return `{"type":"assistant","sessionId":"sess-y","cwd":"` + dir + `","timestamp":"` + ts + `","message":{"id":"` + id + `","model":"claude-opus-test","content":[{"type":"tool_use","id":"` + id + `","name":"Write","input":{"file_path":"` + f + `","content":"package main\n"}}],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n"
+	}
+	lines := `{"type":"user","sessionId":"sess-y","cwd":"` + dir + `","timestamp":"` + ts + `","message":{"content":"write both"}}` + "\n" + write("y1", a) + write("y2", b)
+	_ = os.WriteFile(filepath.Join(proj, "sess-y.jsonl"), []byte(lines), 0o644)
+	core.Load()
+	core.Pinned = "sess-y"
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	m = drive(m, tea.WindowSizeMsg{Width: 120, Height: 30}, LoadedMsg{}, key("3"))
+	first, ok := m.(Model).selectedChange()
+	if !ok {
+		t.Fatal("no change selected")
+	}
+	m = drive(m, diffMsg{path: first.Path, diff: "+first file diff"})
+	m = drive(m, key("down"))
+	if v := plain(m.View()); !strings.Contains(v, "loading diff") {
+		t.Fatalf("the other file should be loading:\n%s", v)
+	}
+	m = drive(m, key("up"), diffMsg{path: first.Path, diff: "+first file diff"})
+	if v := plain(m.View()); strings.Contains(v, "loading diff") || !strings.Contains(v, "first file diff") {
+		t.Errorf("back on the first file, its diff should show:\n%s", v)
+	}
+}
+
+// Git results asked for one session aren't shown for another.
+func TestChangesDropsOtherSessionsWork(t *testing.T) {
+	core, db := setup(t)
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	m = drive(m, tea.WindowSizeMsg{Width: 120, Height: 30}, LoadedMsg{}, key("3"))
+	stale := workMsg{dir: "elsewhere\n@" + time.Time{}.Format(time.RFC3339Nano), committed: []activity.WorkChange{{Path: "/work/demo/old.go", Commit: "abc1234"}}}
+	if mm := drive(m, stale).(Model); mm.committed != nil || mm.workDir != "" {
+		t.Errorf("work for another key was applied: %v (key %q)", mm.committed, mm.workDir)
+	}
+	mm := m.(Model)
+	key, _ := mm.workKey(mm.workDirs())
+	fresh := workMsg{dir: key, committed: []activity.WorkChange{{Path: "/work/demo/a.go", Commit: "def5678"}}}
+	if mm := drive(m, fresh).(Model); len(mm.committed) != 1 {
+		t.Error("work for the current key should be applied")
+	}
+}
+
+// Scratchpad files sit behind one row at the end of Changes; enter lists
+// them and shows what Claude wrote.
+func TestChangesScratchpadRow(t *testing.T) {
+	core, db := setup(t)
+	dir := t.TempDir()
+	code := filepath.Join(dir, "main.go")
+	_ = os.WriteFile(code, []byte("package main\n"), 0o644)
+	note := filepath.Join(t.TempDir(), "tmp", "claude-1000", "-p", "9dc527ab-eabc-49a1-8d31-ca0e63b3e824", "scratchpad", "plan.md")
+	_ = os.MkdirAll(filepath.Dir(note), 0o755)
+	_ = os.WriteFile(note, []byte("# plan\n"), 0o644)
+	proj := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-tmp-z")
+	_ = os.MkdirAll(proj, 0o755)
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	write := func(id, f, body string) string {
+		return `{"type":"assistant","sessionId":"sess-z","cwd":"` + dir + `","timestamp":"` + ts + `","message":{"id":"` + id + `","model":"claude-opus-test","content":[{"type":"tool_use","id":"` + id + `","name":"Write","input":{"file_path":"` + f + `","content":"` + body + `"}}],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n"
+	}
+	lines := `{"type":"user","sessionId":"sess-z","cwd":"` + dir + `","timestamp":"` + ts + `","message":{"content":"plan then code"}}` + "\n" +
+		write("z1", note, `# plan\n`) + write("z2", code, `package main\n`)
+	_ = os.WriteFile(filepath.Join(proj, "sess-z.jsonl"), []byte(lines), 0o644)
+	core.Load()
+	core.Pinned = "sess-z"
+	var m tea.Model = New(Options{Core: core, Store: db, Version: "test"})
+	m = drive(m, tea.WindowSizeMsg{Width: 120, Height: 30}, LoadedMsg{}, key("3"))
+	v := plain(m.View())
+	if !strings.Contains(v, "▸ 1 scratchpad file") || strings.Contains(v, "plan.md") {
+		t.Fatalf("want the scratchpad collapsed to one row:\n%s", v)
+	}
+	m = drive(m, key("G"))
+	if it, _ := m.(Model).selectedChange(); !it.isScratchRow() {
+		t.Fatalf("the scratchpad row should be last, got %q", it.Path)
+	}
+	m = drive(m, key("enter"))
+	v = plain(m.View())
+	if !strings.Contains(v, "▾ 1 scratchpad file") || !strings.Contains(v, "plan.md") || m.(Model).cFocus {
+		t.Fatalf("enter should list the scratchpad files:\n%s", v)
+	}
+	m = drive(m, key("down"))
+	if it, _ := m.(Model).selectedChange(); it.Path != note || it.F == nil {
+		t.Fatalf("the scratchpad file should be selectable, got %q", it.Path)
+	}
+	m = drive(m, key("up"), key("enter"))
+	if v := plain(m.View()); strings.Contains(v, "plan.md") {
+		t.Errorf("enter again should hide them:\n%s", v)
+	}
+}

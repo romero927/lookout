@@ -258,6 +258,12 @@ func TestScratchpadEditsLeftOutOfFiles(t *testing.T) {
 	if len(s.Turns) != 1 || len(s.Turns[0].Files) != 2 {
 		t.Errorf("turn should still list both edits: %+v", s.Turns)
 	}
+	if len(s.Scratch) != 1 || s.Scratch[0].Path != scratch || !s.Scratch[0].Written {
+		t.Errorf("scratch should list the scratchpad file apart: %+v", s.Scratch)
+	}
+	if b := e.Brief("s1"); b.Files != 1 {
+		t.Errorf("brief counts %d files; scratchpad files don't count", b.Files)
+	}
 }
 
 func TestSubagentWorkGoesToTheTurnItRanIn(t *testing.T) {

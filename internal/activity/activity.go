@@ -23,6 +23,7 @@ type FileChange struct {
 	Added, Removed int  // estimated lines
 	Written        bool // created or overwritten with Write
 	Subagent       bool // at least one edit came from a subagent
+	Scratch        bool // in Claude Code's scratchpad: throwaway
 	First, Last    time.Time
 }
 
@@ -69,6 +70,10 @@ type Session struct {
 	AgentTasks map[string]string
 	Turns      []Turn       // newest first
 	Files      []FileChange // most recently edited first
+	// Scratch are files edited in Claude Code's scratchpad, kept apart
+	// from Files: usually throwaway, sometimes a plan worth reading.
+	// Most recently edited first.
+	Scratch []FileChange
 	// Actions are calls that probably changed something besides files:
 	// pushes, API writes, deploys, MCP tools that create or send. Newest first.
 	Actions []Action
@@ -289,7 +294,8 @@ func (e *Engine) Observe(r transcript.Record, src transcript.Source) {
 				}
 			}
 			// Scratchpad files are throwaway: leave them out of the session's
-			// changed files and folders. The turn still lists them.
+			// folders and changed files (they are listed apart, in Scratch).
+			// The turn still lists them.
 			scratch := paths.IsScratchpad(tu.FilePath)
 			if editTools[tu.Name] && filepath.IsAbs(tu.FilePath) && !scratch {
 				s.addDir(filepath.Dir(tu.FilePath))
@@ -298,10 +304,10 @@ func (e *Engine) Observe(r transcript.Record, src transcript.Source) {
 				t.files[tu.FilePath] = true
 				t.Files = append(t.Files, tu.FilePath)
 			}
-			if editTools[tu.Name] && tu.FilePath != "" && !scratch {
+			if editTools[tu.Name] && tu.FilePath != "" {
 				f := s.files[tu.FilePath]
 				if f == nil {
-					f = &FileChange{Path: tu.FilePath, First: r.Timestamp}
+					f = &FileChange{Path: tu.FilePath, First: r.Timestamp, Scratch: scratch}
 					s.files[tu.FilePath] = f
 				}
 				f.Edits++
@@ -387,7 +393,7 @@ func (e *Engine) Brief(id string) Brief {
 	}
 	b := Brief{Prompted: s.prompted, First: s.first, Prompts: s.prompts}
 	for _, f := range s.files {
-		if f.Edits > 0 {
+		if f.Edits > 0 && !f.Scratch {
 			b.Files++
 		}
 	}
@@ -454,16 +460,24 @@ func (e *Engine) Session(id string) Session {
 	// Subagent transcripts are read after the main one: newest first by time.
 	sort.SliceStable(out.Actions, func(i, j int) bool { return out.Actions[i].At.After(out.Actions[j].At) })
 	for _, f := range s.files {
-		if f.Edits > 0 || f.Failed > 0 {
+		switch {
+		case f.Edits == 0 && f.Failed == 0:
+		case f.Scratch:
+			out.Scratch = append(out.Scratch, *f)
+		default:
 			out.Files = append(out.Files, *f)
 		}
 	}
-	sort.Slice(out.Files, func(i, j int) bool {
-		if !out.Files[i].Last.Equal(out.Files[j].Last) {
-			return out.Files[i].Last.After(out.Files[j].Last)
-		}
-		return out.Files[i].Path < out.Files[j].Path
-	})
+	byLast := func(fs []FileChange) {
+		sort.Slice(fs, func(i, j int) bool {
+			if !fs[i].Last.Equal(fs[j].Last) {
+				return fs[i].Last.After(fs[j].Last)
+			}
+			return fs[i].Path < fs[j].Path
+		})
+	}
+	byLast(out.Files)
+	byLast(out.Scratch)
 	return out
 }
 

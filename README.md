@@ -51,7 +51,7 @@ Press `0`–`9` (or `tab`) to switch panels. Lookout opens on Activity, or on Us
 | 0 | **Sessions** | Every running session by title: working, needs you, finished or idle, with context, limit share and your last prompt; then recent ones with model, size and cost. Jump to one, or to its tmux pane. |
 | 1 | **Usage** | Your 5-hour and weekly limits with a pace projection, plus token counts for the session, today and the week. |
 | 2 | **Activity** | Each prompt you sent and everything Claude did for it: messages, tool calls, edits and subagent work. |
-| 3 | **Changes** | Every file that changed during the session, with its diff or commits, plus other things Claude's commands and tools changed: pushes, API writes, deploys, MCP tools that create or send. |
+| 3 | **Changes** | Every file that changed during the session, with its diff or commits, plus other things Claude's commands and tools changed: pushes, API writes, deploys, MCP tools that create or send. Files Claude wrote in its scratchpad sit behind one row at the end; `enter` lists them. |
 | 4 | **Context** | What fills the context window, the largest items, and how to free up room. |
 | 5 | **Models** | The current model, a suggested one with a reason, and when `/compact` or a fresh session is worth it. |
 | 6 | **Tools** | Every tool Claude used, with error and denial counts and each call's input and output. |

@@ -141,6 +141,7 @@ type Model struct {
 	act       activity.Session
 	cSel      int
 	cFocus    bool
+	cScratch  bool // the scratchpad files are listed, not just counted
 	cView     viewport.Model
 	diffPath  string // path whose diff is in cView
 	diffText  string
@@ -674,6 +675,7 @@ func (m *Model) refresh() {
 		m.tlSel, m.tlName, m.tlFocus, m.tlShown = 0, "", false, ""
 		m.tlOpen, m.tlCur = nil, 0
 		m.diffPath, m.diffText, m.aShown = "", "", ""
+		m.work, m.committed, m.workTops, m.workDir = nil, nil, nil, ""
 		m.aOpen, m.aDetail = nil, nil
 		m.showDiff()
 	}
@@ -1095,7 +1097,8 @@ func (m Model) viewHelp() string {
 		"  1 Usage       limits, token usage for the session, today and the last 5h, and limit use per day",
 		"  2 Activity    one entry per prompt: Claude's messages and tool calls in order, files edited;\n" +
 			"                click a step (or x for all) to see its full command and output",
-		"  3 Changes     every file changed this session (Claude's edits, uncommitted, committed), with diffs",
+		"  3 Changes     every file changed this session (Claude's edits, uncommitted, committed), with diffs;\n" +
+			"                scratchpad files behind one row at the end, enter lists them",
 		"  4 Context     what fills the context window, by kind and largest items",
 		"  5 Models      model suggestion and what each model is for; switch yourself with /model",
 		"  6 Tools       every tool Claude used this session (Bash, Edit, MCP tools…): calls, errors,\n" +

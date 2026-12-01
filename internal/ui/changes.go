@@ -18,7 +18,7 @@ import (
 type (
 	diffMsg struct{ path, diff, note string }
 	workMsg struct {
-		dir       string   // the folders checked, joined: see workDirs
+		dir       string   // what was checked: see workKey
 		tops      []string // their repositories' top folders
 		items     []activity.WorkChange
 		committed []activity.WorkChange
@@ -32,6 +32,7 @@ const (
 	grpOther            // uncommitted, not edited by Claude's edit tools
 	grpCommitted        // committed since the session started
 	grpActions          // commands and tools that changed something else
+	grpScratch          // edited by Claude in its scratchpad: collapsed
 	grpGone             // edited by Claude, no longer on disk
 )
 
@@ -44,6 +45,13 @@ type changeItem struct {
 	Repo   string           // the repository's top folder; "" when not in one
 	A      *activity.Action // set for an action row; Path is then actionKey
 }
+
+// scratchKey is the Path of the row that counts the scratchpad files and
+// opens or closes their list.
+const scratchKey = "\x00scratchpad"
+
+// isScratchRow reports whether it is the scratchpad files' row.
+func (it changeItem) isScratchRow() bool { return it.Path == scratchKey }
 
 // actionKey is the Path of an action row, so it can be told apart from files.
 func actionKey(a activity.Action) string { return "\x00action:" + a.ID + a.At.String() }
@@ -112,7 +120,27 @@ func (m Model) changeItems() []changeItem {
 		a := &m.act.Actions[i]
 		items = append(items, changeItem{Path: actionKey(*a), A: a, Group: grpActions})
 	}
+	// Scratchpad files last, behind one row: usually throwaway, sometimes
+	// a plan or notes worth reading.
+	if len(m.act.Scratch) > 0 {
+		items = append(items, changeItem{Path: scratchKey, Group: grpScratch})
+		if m.cScratch {
+			for i := range m.act.Scratch {
+				f := &m.act.Scratch[i]
+				items = append(items, changeItem{Path: f.Path, F: f, Group: grpScratch})
+			}
+		}
+	}
 	return items
+}
+
+// scratchName is a scratchpad file's path inside the scratchpad.
+func scratchName(p string) string {
+	s := filepath.ToSlash(p)
+	if i := strings.LastIndex(s, "/scratchpad/"); i >= 0 {
+		return s[i+len("/scratchpad/"):]
+	}
+	return filepath.Base(p)
 }
 
 // repoOf is the checked repository containing p (the deepest, when they
@@ -181,7 +209,7 @@ func (m Model) changesList(lw int) list {
 	// Repository headings only help when there is more than one.
 	repos := map[string]bool{}
 	for _, it := range items {
-		if it.A == nil {
+		if it.A == nil && it.Group != grpScratch {
 			repos[it.Repo] = true
 		}
 	}
@@ -198,8 +226,28 @@ func (m Model) changesList(lw int) list {
 				title = "Other actions · best guess"
 			}
 			l.add("", -1)
-			l.add(sLabel.Render(clip(title, lw)), -1)
+			if group != grpScratch { // its row is its own heading
+				l.add(sLabel.Render(clip(title, lw)), -1)
+			}
 			repo = "\x00"
+		}
+		if it.isScratchRow() {
+			n := len(m.act.Scratch)
+			what := fmt.Sprintf("%d scratchpad files", n)
+			if n == 1 {
+				what = "1 scratchpad file"
+			}
+			arrow := "▸ "
+			if m.cScratch {
+				arrow = "▾ "
+			}
+			if i == m.cSel {
+				l.sel = len(l.lines)
+				l.add(sSelected.Render(clip(arrow+what, lw)), i)
+			} else {
+				l.add(sLabel.Render(clip(arrow+what, lw)), i)
+			}
+			continue
 		}
 		if it.A != nil {
 			l.add(m.actionRow(it.A, i == m.cSel, lw), i)
@@ -209,7 +257,9 @@ func (m Model) changesList(lw int) list {
 			continue
 		}
 		indent := ""
-		if byRepo {
+		if it.Group == grpScratch {
+			indent = "  "
+		} else if byRepo {
 			if it.Repo != repo {
 				repo = it.Repo
 				l.add(sBlue.Render(clip("  "+repoName(repo), lw)), -1)
@@ -225,7 +275,9 @@ func (m Model) changesList(lw int) list {
 		}
 		nameW := max(4, lw-lipgloss.Width(stat)-4-len(indent))
 		path := m.relPath(it.Path)
-		if byRepo && it.Repo != "" {
+		if it.Group == grpScratch {
+			path = scratchName(it.Path)
+		} else if byRepo && it.Repo != "" {
 			if r, err := filepath.Rel(it.Repo, it.Path); err == nil {
 				path = r // the heading names the repository
 			}
@@ -237,8 +289,8 @@ func (m Model) changesList(lw int) list {
 			continue
 		}
 		st := sText
-		if it.Group == grpGone || (it.Group == grpClaude && it.Status == "" && m.inWorkTree(it.Path)) {
-			st = sMuted // gone, or changed back to how it was
+		if it.Group == grpGone || it.Group == grpScratch || (it.Group == grpClaude && it.Status == "" && m.inWorkTree(it.Path)) {
+			st = sMuted // gone, changed back to how it was, or throwaway
 		}
 		l.add("  "+st.Render(name)+" "+stat, i)
 	}
@@ -322,11 +374,22 @@ func (m Model) viewChanges(h int) string {
 	left := lipgloss.NewStyle().Width(lw).MaxHeight(h).Render(strings.Join(scrollTo(l.lines, l.sel, h), "\n"))
 
 	var title, meta string
-	if it, ok := m.selectedChange(); ok && it.A != nil {
+	if it, ok := m.selectedChange(); ok && it.isScratchRow() {
+		title = sBold.Render("Scratchpad")
+		how := "enter lists them"
+		if m.cScratch {
+			how = "enter hides them"
+		}
+		meta = sMuted.Render(clip("files Claude wrote in its scratchpad, outside the project · "+how, m.cView.Width))
+	} else if ok && it.A != nil {
 		title = sBold.Render(clip(cleanText(it.A.Kind+" · "+it.A.Summary), m.cView.Width))
 		meta = sMuted.Render(clip(m.actionMeta(it.A), m.cView.Width))
 	} else if ok {
-		title = sBold.Render(clipLeft(m.relPath(it.Path), m.cView.Width))
+		name := m.relPath(it.Path)
+		if it.Group == grpScratch {
+			name = "scratchpad · " + scratchName(it.Path)
+		}
+		title = sBold.Render(clipLeft(name, m.cView.Width))
 		var parts []string
 		if f := it.F; f != nil {
 			edits := fmt.Sprintf("edited %d×", f.Edits)
@@ -394,11 +457,15 @@ func (m Model) changesKey(key string) (tea.Model, tea.Cmd) {
 	case "end", "G":
 		m.cSel = max(0, n-1)
 	case "enter", "right", "l":
-		if n > 0 {
+		if it, ok := m.selectedChange(); ok && it.isScratchRow() {
+			if key == "enter" {
+				m.cScratch = !m.cScratch
+			}
+		} else if n > 0 {
 			m.cFocus = true
 		}
 	case "o":
-		if it, ok := m.selectedChange(); ok && it.A == nil {
+		if it, ok := m.selectedChange(); ok && it.A == nil && !it.isScratchRow() {
 			return m, openFolder(it.Path)
 		}
 	case "y":
@@ -434,9 +501,16 @@ func (m *Model) showDiff() {
 	switch {
 	case !ok:
 		m.cView.SetContent("")
+	case it.isScratchRow():
+		m.diffPath, m.diffText = "", ""
+		m.cView.SetContent(sMuted.Render("Usually throwaway: notes, intermediate output, plans.\nSelect a file to see what Claude wrote."))
 	case it.A != nil:
 		m.showAction(it)
 	case it.Path != m.diffPath:
+		// The viewer no longer holds diffPath's diff, so forget it: going
+		// back to that file loads it again instead of keeping this
+		// placeholder.
+		m.diffPath, m.diffText = "", ""
 		m.cView.SetContent(sMuted.Render("loading diff…"))
 	}
 }
@@ -448,12 +522,8 @@ func (m *Model) changesCmd() tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	dirs := m.workDirs()
-	dir := strings.Join(dirs, "\n")
-	since := time.Time{}
-	if m.hasSess {
-		since = m.sess.FirstSeen
-	}
-	if !m.workBusy && dir != "" && (dir != m.workDir || m.now.Sub(m.workAt) > 5*time.Second) {
+	dir, since := m.workKey(dirs)
+	if !m.workBusy && len(dirs) > 0 && (dir != m.workDir || m.now.Sub(m.workAt) > 5*time.Second) {
 		m.workBusy = true
 		cmds = append(cmds, func() tea.Msg { return checkWork(dir, dirs, since) })
 	}
@@ -467,7 +537,7 @@ func (m *Model) changesCmd() tea.Cmd {
 				cmds = append(cmds, cmd)
 			}
 		}
-	} else if ok && !m.diffBusy && (it.Path != m.diffPath || m.now.Sub(m.diffAt) > 3*time.Second) {
+	} else if ok && !it.isScratchRow() && !m.diffBusy && (it.Path != m.diffPath || m.now.Sub(m.diffAt) > 3*time.Second) {
 		m.diffBusy = true
 		p := it.Path
 		var files []string
@@ -514,8 +584,23 @@ func (m *Model) applyDiff(msg diffMsg) {
 	}
 }
 
+// workKey names the git work the Changes panel needs: the folders, and
+// the session start that "committed since" counts from, so another
+// session in the same folders isn't shown this one's commits.
+func (m Model) workKey(dirs []string) (key string, since time.Time) {
+	if m.hasSess {
+		since = m.sess.FirstSeen
+	}
+	return strings.Join(dirs, "\n") + "\n@" + since.UTC().Format(time.RFC3339Nano), since
+}
+
 func (m *Model) applyWork(msg workMsg) {
 	m.workBusy = false
+	if key, _ := m.workKey(m.workDirs()); msg.dir != key {
+		// Asked for another session or other folders: ask again.
+		m.workDir = ""
+		return
+	}
 	m.workAt = time.Now()
 	m.workDir = msg.dir
 	if msg.err != nil {
